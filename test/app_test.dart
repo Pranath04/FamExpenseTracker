@@ -1,0 +1,156 @@
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:fam_expense_tracker/data/family_store.dart';
+import 'package:fam_expense_tracker/data/firebase_store.dart';
+import 'package:fam_expense_tracker/data/format.dart';
+import 'package:fam_expense_tracker/data/models.dart';
+import 'package:fam_expense_tracker/main.dart';
+import 'package:fam_expense_tracker/screens/home_screen.dart';
+
+Entry entry(String date, {String id = '', int paise = 100}) => Entry(
+  id: id,
+  type: EntryType.expense,
+  paise: paise,
+  category: 'Groceries',
+  memberId: 'a',
+  addedBy: 'a',
+  date: DateTime.parse(date),
+  createdAt: DateTime(2026),
+);
+
+/// Sample data dated around the 20th, so it never spills into another month.
+Future<DemoStore> pumpApp(WidgetTester tester) async {
+  tester.view.physicalSize = const Size(400, 2400);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final now = DateTime.now();
+  final store = DemoStore(today: DateTime(now.year, now.month, 20));
+  await tester.pumpWidget(FamilyExpensesApp(home: HomeScreen(store: store)));
+  await tester.pumpAndSettle();
+  return store;
+}
+
+void main() {
+  test('rupees use Indian grouping and show paise only when present', () {
+    expect(rupees(12500000), '₹1,25,000');
+    expect(rupees(12500050), '₹1,25,000.50');
+  });
+
+  test('amounts are read exactly, and bad ones are refused', () {
+    expect(parseRupees('1,25,000.5'), 12500050);
+    expect(parseRupees('0.29'), 29);
+    for (final bad in ['', '0', '-5', '1.234', 'abc', '1.']) {
+      expect(parseRupees(bad), isNull, reason: bad);
+    }
+  });
+
+  test('Firestore: create, join, and entries kept to their month', () async {
+    final db = FakeFirebaseFirestore();
+    await FamilyMembership(db, 'a').create('Home', 'Asha', 'Business');
+    final id = (await FamilyMembership(db, 'a').familyId().first)!;
+    expect(id, hasLength(10));
+    await FamilyMembership(db, 'b').join(id.toLowerCase(), 'Bala', 'Army');
+    expect(await FamilyMembership(db, 'b').familyId().first, id);
+
+    final store = FirebaseStore(
+      db: db,
+      familyId: id,
+      myId: 'a',
+      onSignOut: () async {},
+    );
+    expect((await store.members().first).map((m) => m.name), ['Asha', 'Bala']);
+
+    for (final day in [
+      '2026-11-30',
+      '2026-12-01',
+      '2026-12-31',
+      '2027-01-01',
+    ]) {
+      await store.saveEntry(entry(day));
+    }
+    final december = await store.entries(DateTime(2026, 12)).first;
+    expect(december.map((e) => dayKey(e.date)), ['2026-12-31', '2026-12-01']);
+
+    await store.saveEntry(
+      entry('2026-12-31', id: december.first.id, paise: 777),
+    );
+    final changed = await store.entries(DateTime(2026, 12)).first;
+    expect(changed.map((e) => e.paise), [777, 100]);
+    await store.deleteEntry(changed.first.id);
+    expect(await store.entries(DateTime(2026, 12)).first, hasLength(1));
+  });
+
+  testWidgets('overview adds up the month', (tester) async {
+    await pumpApp(tester);
+    expect(find.text('₹1,96,500'), findsOneWidget); // income
+    expect(find.text('₹42,940'), findsOneWidget); // expenses
+    expect(find.text('₹1,53,560'), findsOneWidget); // left over
+  });
+
+  testWidgets('add income, change it, delete it', (tester) async {
+    final store = await pumpApp(tester);
+    final now = DateTime.now();
+    // Outside the fake clock, where waiting on a stream would never finish.
+    Future<List<Entry>> saved() async {
+      final all = await tester.runAsync(() => store.entries(now).first);
+      return all!.where((e) => e.note == 'Bonus').toList();
+    }
+
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Enter an amount'), findsOneWidget);
+    expect(find.text('Choose one'), findsOneWidget);
+
+    await tester.tap(find.text('Income'));
+    await tester.pumpAndSettle();
+    expect(find.text('Salary'), findsOneWidget); // usual for an IT employee
+    await tester.enterText(find.byKey(const Key('amount')), '5000.50');
+    await tester.enterText(find.byKey(const Key('note')), 'Bonus');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect((await saved()).single.paise, 500050);
+
+    await tester.tap(find.text('Entries'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Me · Bonus'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('amount')), '6000');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect((await saved()).single.paise, 600000);
+
+    await tester.tap(find.text('Me · Bonus'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+    expect(await saved(), isEmpty);
+  });
+
+  testWidgets('usual income source follows the person', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Income'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Me'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Father').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Business'), findsOneWidget);
+  });
+
+  testWidgets("someone else's entry cannot be opened", (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.text('Entries'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Father · Shop sales'));
+    await tester.pumpAndSettle();
+    expect(find.text('Change entry'), findsNothing);
+  });
+}
