@@ -55,3 +55,6 @@ firestore-debug.log
 # Release signing
 *.jks
 key.properties
+
+# Kotlin compiler sessions
+/android/.kotlin/

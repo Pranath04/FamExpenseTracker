@@ -11,6 +11,10 @@ include: package:flutter_lints/flutter.yaml
 
 analyzer:
   exclude:
+    - rules_test/**
+
+analyzer:
+  exclude:
     - build/**
     - android/**
 
