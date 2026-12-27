@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../data/family_store.dart';
@@ -7,6 +9,7 @@ import 'entries_tab.dart';
 import 'entry_form.dart';
 import 'family_tab.dart';
 import 'overview_tab.dart';
+import 'repeats_screen.dart';
 
 /// Runs a change without waiting for the server, and says so if it is refused.
 void sendChange(BuildContext context, Future<void> change) {
@@ -33,11 +36,40 @@ class _HomeScreenState extends State<HomeScreen> {
   late Stream<List<Entry>> _entries;
   int _tab = 0;
 
+  late final StreamSubscription<List<Repeat>> _repeatsSub;
+  late final AppLifecycleListener _lifecycle;
+  List<Repeat> _repeats = const [];
+  // Months already sent, so a refused one is not sent over and over.
+  final _sent = <String>{};
+
   @override
   void initState() {
     super.initState();
     final now = DateTime.now();
     _showMonth(DateTime(now.year, now.month));
+    _repeatsSub = widget.store.repeats().listen((repeats) {
+      _repeats = repeats;
+      _addDueEntries();
+    }, onError: (Object _) {});
+    // The app can stay open in the background into the next month.
+    _lifecycle = AppLifecycleListener(onResume: _addDueEntries);
+  }
+
+  @override
+  void dispose() {
+    _repeatsSub.cancel();
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  void _addDueEntries() {
+    for (final repeat in _repeats) {
+      final dates = repeat.dueDates(DateTime.now());
+      if (dates.isEmpty) continue;
+      if (!_sent.add('${repeat.id} ${monthKey(dates.last)}')) continue;
+      // Refused when another phone was first, which is fine.
+      widget.store.addDueEntries(repeat, dates).ignore();
+    }
   }
 
   void _showMonth(DateTime month) {
@@ -63,6 +95,19 @@ class _HomeScreenState extends State<HomeScreen> {
       return Scaffold(
         appBar: AppBar(
           title: Text(_tab == 2 ? 'Family' : 'Family Expenses'),
+          actions: [
+            if (ready && _tab == 1)
+              IconButton(
+                tooltip: 'Repeating entries',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        RepeatsScreen(store: widget.store, members: members),
+                  ),
+                ),
+                icon: const Icon(Icons.repeat),
+              ),
+          ],
           bottom: _tab == 2
               ? null
               : PreferredSize(

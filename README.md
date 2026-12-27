@@ -7,6 +7,8 @@ uses their own phone and sees the same data.
   someone else in the family.
 - See each month's total, what is left over, each person's income and spending,
   income sources, and where the money went.
+- Repeat an entry every month, such as a salary, rent or EMI. It is added when
+  anyone in the family opens the app on or after its day.
 - Works without a connection; changes sync when the phone is online again.
 - Everyone sees every entry. An entry can be changed or deleted by the person who
   added it or the person it is about.
@@ -34,5 +36,6 @@ install over it: uninstall the old one first. Synced data is not lost.
 
 - `lib/data/`: models, and the two stores (`FirebaseStore`, `DemoStore`) behind
   one `FamilyStore` interface
-- `lib/screens/`: sign-in and family setup, overview, entries, family, entry form
+- `lib/screens/`: sign-in and family setup, overview, entries, family, entry form,
+  repeating entries
 - `firestore.rules`: who can read and change what

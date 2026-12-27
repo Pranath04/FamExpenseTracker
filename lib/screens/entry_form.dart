@@ -36,6 +36,7 @@ class _EntryFormState extends State<EntryForm> {
   late DateTime _date =
       widget.entry?.date ?? DateUtils.dateOnly(DateTime.now());
   late String? _category = widget.entry?.category;
+  bool _repeats = false;
 
   @override
   void dispose() {
@@ -69,6 +70,24 @@ class _EntryFormState extends State<EntryForm> {
         ),
       ),
     );
+    if (_repeats) {
+      sendChange(
+        context,
+        widget.store.addRepeat(
+          Repeat(
+            id: '',
+            type: _type,
+            paise: parseRupees(_amount.text)!,
+            category: _category!,
+            memberId: _memberId,
+            addedBy: widget.store.myId,
+            day: _date.day,
+            lastMonth: monthKey(_date),
+            note: _note.text.trim(),
+          ),
+        ),
+      );
+    }
     Navigator.of(context).pop();
   }
 
@@ -194,6 +213,14 @@ class _EntryFormState extends State<EntryForm> {
                 icon: const Icon(Icons.calendar_today),
                 label: Text('${dayLabel(_date)} ${_date.year}'),
               ),
+              if (widget.entry == null)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Repeat every month'),
+                  subtitle: Text('Added by itself on day ${_date.day}'),
+                  value: _repeats,
+                  onChanged: (v) => setState(() => _repeats = v),
+                ),
               TextFormField(
                 key: const Key('note'),
                 controller: _note,

@@ -12,6 +12,7 @@ import 'models.dart';
 ///     families/{familyId}                  name, createdBy, joinOpen
 ///     families/{familyId}/members/{uid}    name, occupation
 ///     families/{familyId}/entries/{id}     see [entryToMap]
+///     families/{familyId}/repeats/{id}     see [addRepeat]
 ///
 /// firestore.rules checks the same field names and must change with them.
 class FirebaseStore implements FamilyStore {
@@ -77,6 +78,59 @@ class FirebaseStore implements FamilyStore {
 
   @override
   Future<void> deleteEntry(String id) => _entries.doc(id).delete();
+
+  CollectionReference<Map<String, dynamic>> get _repeats =>
+      _family.collection('repeats');
+
+  @override
+  Stream<List<Repeat>> repeats() => _repeats.snapshots().map(
+    (docs) => [
+      for (final doc in docs.docs)
+        Repeat(
+          id: doc.id,
+          type: EntryType.values.byName(doc['type'] as String),
+          paise: doc['paise'] as int,
+          category: doc['category'] as String,
+          memberId: doc['memberId'] as String,
+          addedBy: doc['addedBy'] as String,
+          day: doc['day'] as int,
+          lastMonth: doc['lastMonth'] as String,
+          note: doc['note'] as String,
+        ),
+    ],
+  );
+
+  @override
+  Future<void> addRepeat(Repeat repeat) => _repeats.doc().set({
+    'type': repeat.type.name,
+    'paise': repeat.paise,
+    'category': repeat.category,
+    'memberId': repeat.memberId,
+    'addedBy': repeat.addedBy,
+    'day': repeat.day,
+    'lastMonth': repeat.lastMonth,
+    'note': repeat.note,
+  });
+
+  @override
+  Future<void> setRepeatAmount(String id, int paise) =>
+      _repeats.doc(id).update({'paise': paise});
+
+  @override
+  Future<void> deleteRepeat(String id) => _repeats.doc(id).delete();
+
+  // One batch: the rules refuse it whole when another phone was first, so an
+  // entry that someone has since changed or deleted is never put back.
+  @override
+  Future<void> addDueEntries(Repeat repeat, List<DateTime> dates) {
+    final batch = _family.firestore.batch()
+      ..update(_repeats.doc(repeat.id), {'lastMonth': monthKey(dates.last)});
+    for (final date in dates) {
+      final entry = repeat.entryOn(date, addedBy: myId);
+      batch.set(_entries.doc(entry.id), entryToMap(entry));
+    }
+    return batch.commit();
+  }
 
   @override
   Future<void> updateMyProfile(String name, String occupation) => _family

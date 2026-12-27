@@ -93,6 +93,38 @@ test('an entry changes only by who added it or whom it is for', async () => {
   await assertSucceeds(deleteDoc(entryDoc(as('mother'), 'e2')));
 });
 
+test('a repeating entry is added once a month, by any member', async () => {
+  const { date, createdAt, ...rest } = entry;
+  const repeatDoc = (db) => doc(db, 'families', FAMILY, 'repeats', 'r1');
+  const addMonth = (uid, month) => {
+    const db = as(uid);
+    const batch = writeBatch(db);
+    batch.update(repeatDoc(db), { lastMonth: month });
+    batch.set(entryDoc(db, `r1_${month}`), { ...entry, addedBy: uid, date: `${month}-05` });
+    return batch.commit();
+  };
+  const repeat = { ...rest, day: 5, lastMonth: '2026-11' };
+
+  await assertFails(setDoc(repeatDoc(as('stranger')), { ...repeat, addedBy: 'stranger' }));
+  await assertFails(setDoc(repeatDoc(as('father')), { ...repeat, day: 32 }));
+  await assertSucceeds(setDoc(repeatDoc(as('father')), repeat));
+  await assertFails(getDoc(repeatDoc(as('stranger'))));
+  await assertSucceeds(getDoc(repeatDoc(as('mother'))));
+
+  await assertSucceeds(addMonth('mother', '2026-12'));
+  await assertFails(addMonth('father', '2026-12'));
+  // Deleting that month's entry must not let a second phone bring it back.
+  await assertSucceeds(deleteDoc(entryDoc(as('mother'), 'r1_2026-12')));
+  await assertFails(addMonth('father', '2026-12'));
+  await assertFails(addMonth('stranger', '2027-01'));
+  await assertSucceeds(addMonth('father', '2027-01'));
+
+  await assertFails(updateDoc(repeatDoc(as('mother')), { paise: 1 }));
+  await assertSucceeds(updateDoc(repeatDoc(as('father')), { paise: 1 }));
+  await assertFails(deleteDoc(repeatDoc(as('mother'))));
+  await assertSucceeds(deleteDoc(repeatDoc(as('father'))));
+});
+
 test('bad entries are refused', async () => {
   const db = as('father');
   for (const bad of [

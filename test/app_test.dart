@@ -82,6 +82,113 @@ void main() {
     expect(await store.entries(DateTime(2026, 12)).first, hasLength(1));
   });
 
+  test('repeats fall due once a month, on the last day of short months', () {
+    const rent = Repeat(
+      id: 'r',
+      type: EntryType.expense,
+      paise: 100,
+      category: 'Rent & EMI',
+      memberId: 'a',
+      addedBy: 'a',
+      day: 31,
+      lastMonth: '2026-12',
+    );
+    List<String> due(DateTime today) =>
+        rent.dueDates(today).map(dayKey).toList();
+    expect(due(DateTime(2026, 12, 31)), isEmpty);
+    expect(due(DateTime(2027, 1, 30, 23)), isEmpty);
+    expect(due(DateTime(2027, 1, 31)), ['2027-01-31']);
+    expect(due(DateTime(2027, 3, 31)), [
+      '2027-01-31',
+      '2027-02-28',
+      '2027-03-31',
+    ]);
+  });
+
+  testWidgets('Firestore: opening the app adds missed months once', (
+    tester,
+  ) async {
+    final db = FakeFirebaseFirestore();
+    final now = DateTime.now();
+    final store = FirebaseStore(
+      db: db,
+      familyId: 'F',
+      myId: 'a',
+      onSignOut: () async {},
+    );
+    final family = db.collection('families').doc('F');
+    await tester.runAsync(() async {
+      await family.set({'name': 'Home', 'createdBy': 'a', 'joinOpen': true});
+      await family.collection('members').doc('a').set({
+        'name': 'Asha',
+        'occupation': 'Business',
+      });
+      await store.addRepeat(
+        Repeat(
+          id: '',
+          type: EntryType.income,
+          paise: 5000,
+          category: 'Salary',
+          memberId: 'a',
+          addedBy: 'a',
+          day: 1,
+          lastMonth: monthKey(DateTime(now.year, now.month - 2)),
+        ),
+      );
+    });
+    Future<int> count() async =>
+        (await tester.runAsync(() => family.collection('entries').get()))!
+            .docs
+            .length;
+
+    await tester.pumpWidget(FamilyExpensesApp(home: HomeScreen(store: store)));
+    await tester.pumpAndSettle();
+    expect(await count(), 2);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(FamilyExpensesApp(home: HomeScreen(store: store)));
+    await tester.pumpAndSettle();
+    expect(await count(), 2);
+  });
+
+  testWidgets('make an entry repeat, change its amount, stop it', (
+    tester,
+  ) async {
+    final store = await pumpApp(tester);
+    Future<List<Repeat>> mine() async =>
+        (await tester.runAsync(() => store.repeats().first))!
+            .where((r) => r.category == 'Salary')
+            .toList();
+
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Income'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('amount')), '700');
+    await tester.tap(find.text('Repeat every month'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect((await mine()).single.paise, 70000);
+
+    await tester.tap(find.text('Entries'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Repeating entries'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Salary'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '800');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect((await mine()).single.paise, 80000);
+
+    await tester.tap(find.text('Salary'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Stop repeating'));
+    await tester.pumpAndSettle();
+    expect(await mine(), isEmpty);
+  });
+
   testWidgets('overview adds up the month', (tester) async {
     await pumpApp(tester);
     expect(find.text('₹1,96,500'), findsOneWidget); // income

@@ -88,6 +88,45 @@ service cloud.firestore {
           && request.resource.data.addedBy == resource.data.addedBy;
         allow delete: if signedIn() && canChange();
       }
+
+      match /repeats/{repeatId} {
+        function validRepeat(data) {
+          return data.keys().hasOnly(['type', 'paise', 'category', 'memberId',
+                                      'addedBy', 'day', 'lastMonth', 'note'])
+            && data.type in ['income', 'expense']
+            && data.paise is int && data.paise > 0
+            && isText(data.category, 1, 40)
+            && isText(data.note, 0, 200)
+            && data.day is int && data.day >= 1 && data.day <= 31
+            && data.lastMonth is string
+            && data.lastMonth.matches('[0-9]{4}-(0[1-9]|1[0-2])')
+            && isMember(data.memberId);
+        }
+
+        function canChangeRepeat() {
+          return resource.data.addedBy == request.auth.uid
+            || resource.data.memberId == request.auth.uid;
+        }
+
+        function changed() {
+          return request.resource.data.diff(resource.data).affectedKeys();
+        }
+
+        allow read: if signedIn() && isMember(request.auth.uid);
+        allow create: if signedIn() && isMember(request.auth.uid)
+          && validRepeat(request.resource.data)
+          && request.resource.data.addedBy == request.auth.uid;
+        // Any member's phone may add a month's entries, but each month only
+        // once: lastMonth can only move forward, and an update that changes
+        // nothing is refused too.
+        allow update: if signedIn() && isMember(request.auth.uid)
+          && validRepeat(request.resource.data)
+          && ((changed().hasOnly(['lastMonth'])
+                && request.resource.data.lastMonth > resource.data.lastMonth)
+            || (changed() == ['paise'].toSet() && canChangeRepeat()));
+        allow delete: if signedIn() && isMember(request.auth.uid)
+          && canChangeRepeat();
+      }
     }
   }
 }

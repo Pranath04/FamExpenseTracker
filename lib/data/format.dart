@@ -30,3 +30,4 @@ String dayLabel(DateTime d) => DateFormat('EEE, d MMM').format(d);
 
 /// Dates are stored as plain text so a time zone can never shift the day.
 String dayKey(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
+String monthKey(DateTime d) => DateFormat('yyyy-MM').format(d);
