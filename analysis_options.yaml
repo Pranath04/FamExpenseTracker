@@ -11,12 +11,9 @@ include: package:flutter_lints/flutter.yaml
 
 analyzer:
   exclude:
-    - rules_test/**
-
-analyzer:
-  exclude:
     - build/**
     - android/**
+    - rules_test/**
 
 linter:
   # The lint rules applied to this project can be customized in the
